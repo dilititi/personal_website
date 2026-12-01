@@ -6,7 +6,10 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { WORKS } from '../src/data.js'
 import { mediaUploadEndpoint, PROJECT_VIDEO_PART_BYTES } from '../src/lib/project-video-upload.js'
+import { resolveWorks } from '../src/lib/section-registry.js'
+import { workVideoSource } from '../src/lib/work-video.js'
 
 const ROOT = path.resolve(import.meta.dirname, '..')
 const PREVIEW_MODE = process.argv.includes('--preview')
@@ -18,6 +21,7 @@ const STYLE_SAVED_KEY = 'chen.style.lastSaved'
 const MOBILE_DISCLOSURE_KEY = 'chen.ui.mobileDisclosures'
 const LEGACY_READING_KEY = 'chen.readingLog.userEntries'
 const LEGACY_PHOTO_KEY = 'chen.photos.userEntries'
+const PUBLISHED_WORKS = resolveWorks(WORKS)
 
 function findBrowser() {
   const candidates = [
@@ -466,8 +470,8 @@ async function run() {
         return text.includes('Xie Jingcheng') && text.includes('jinchen9707@gmail.com')
           && !/Chen A[.]|Late Bus|Tarkovsky|Replies within a week|Student · open/.test(text)
           && !document.querySelector('#library, #photography, #travel, #journey')
-          && document.querySelectorAll('#works .work-card').length === 16
-          && document.querySelectorAll('#works .work-cover-img').length === 13
+          && document.querySelectorAll('#works .work-card').length === ${PUBLISHED_WORKS.length}
+          && document.querySelectorAll('#works .work-cover-img').length === ${PUBLISHED_WORKS.filter(work => work.coverImg).length}
           && !!document.querySelector('#works img[src="/works/choice-liuye.jpg"]')
           && !!document.querySelector('#works img[src="/works/kurt-fox.png"]')
           && !document.querySelector('#home img, #about .portrait');
@@ -517,6 +521,7 @@ async function run() {
     const worksCount = await evaluate(`document.querySelectorAll('#works .work-card').length`)
     for (let index = 0; index < worksCount; index += 1) {
       const selector = `#works .work-card:nth-child(${index + 1})`
+      const expectedVideo = workVideoSource(PUBLISHED_WORKS[index]?.videoSrc)
       const expected = await evaluate(`(() => {
         const card = document.querySelector(${JSON.stringify(selector)})
         const title = card.querySelector('.work-title').firstChild.textContent.trim()
@@ -526,9 +531,11 @@ async function run() {
           hasVideo: !!card.querySelector('.work-cover-play'),
         }
       })()`)
+      assert.equal(expected.hasVideo, Boolean(expectedVideo), `Video badge for ${expected.title}`)
       await click(selector)
       await waitForExpression(
         `document.querySelector('#work-dialog-title')?.firstChild.textContent.trim() === ${JSON.stringify(expected.title)}
+          && (document.querySelector('.work-modal.open video')?.getAttribute('src') || '') === ${JSON.stringify(expectedVideo)}
           && (document.querySelector('.work-modal-hero-img')?.getAttribute('src')
             || document.querySelector('.work-modal.open video')?.getAttribute('poster')
             || '') === ${JSON.stringify(expected.cover)}`,
