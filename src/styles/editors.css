@@ -662,11 +662,53 @@ html[lang='zh'] .ce-textarea {
 .ce-arr-card.open {
   border-color: var(--ember);
 }
+.ce-arr-card.is-work-dragging {
+  opacity: 0.55;
+}
+.ce-arr-card.is-work-drop-before,
+.ce-arr-card.is-work-drop-after {
+  position: relative;
+}
+.ce-arr-card.is-work-drop-before::before,
+.ce-arr-card.is-work-drop-after::after {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  height: 2px;
+  background: var(--ember);
+  pointer-events: none;
+}
+.ce-arr-card.is-work-drop-before::before {
+  top: -5px;
+}
+.ce-arr-card.is-work-drop-after::after {
+  bottom: -5px;
+}
 .ce-arr-card-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
   padding: 4px 6px 4px 10px;
+}
+.ce-icon-btn.ce-work-order-handle {
+  width: 30px;
+  height: 32px;
+  margin-inline-end: 8px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.ce-icon-btn.ce-work-order-handle:active:not(:disabled) {
+  cursor: grabbing;
+}
+.ce-icon-btn.ce-work-order-handle:disabled {
+  cursor: default;
+}
+@media (pointer: coarse) {
+  .ce-icon-btn.ce-work-order-handle {
+    width: 44px;
+    height: 44px;
+  }
 }
 .ce-arr-card-toggle {
   background: transparent;

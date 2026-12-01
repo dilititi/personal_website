@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useRef, useState } from 'react'
 import { useLang } from '../../../lang.jsx'
 import {
   BilingualField,
@@ -9,6 +9,7 @@ import {
   StringField,
 } from './BasicFields.jsx'
 import { FileField } from './FileField.jsx'
+import { useWorkReorder } from './useWorkReorder.js'
 
 export function ObjectField({ value, onChange, fields, onTemplateApply }) {
   const v = value && typeof value === 'object' ? value : {}
@@ -38,20 +39,37 @@ export function ObjectArrayField({
   titleFor,
   groupBy,
   groupLabels,
+  sortable = false,
   itemTemplates = [],
   onTemplateApply,
 }) {
   const { lang } = useLang()
   const arr = Array.isArray(value) ? value : []
   const [expanded, setExpanded] = useState({})
+  const editedKeys = useRef(new WeakMap())
+  const keyFor = (item, index) =>
+    sortable ? (editedKeys.current.get(item) ?? `work:${item?.id || index}`) : index
 
   const update = (i, v) => onChange(arr.map((x, k) => (k === i ? v : x)))
+  const updateField = (i, key, field, kv) => {
+    if (!sortable) return update(i, { ...arr[i], [field]: kv })
+    // An upload can finish after its card moves. Update the current item, not its old index.
+    onChange(items => {
+      if (!Array.isArray(items)) return items
+      return items.map((item, index) => {
+        if (keyFor(item, index) !== key) return item
+        const next = { ...item, [field]: kv }
+        editedKeys.current.set(next, key)
+        return next
+      })
+    })
+  }
   const remove = i => {
     if (!window.confirm('删除这一项？')) return
     onChange(arr.filter((_, k) => k !== i))
     setExpanded(e => {
       const n = { ...e }
-      delete n[i]
+      delete n[keyFor(arr[i], i)]
       return n
     })
   }
@@ -60,7 +78,7 @@ export function ObjectArrayField({
     assignGeneratedId(empty)
     if (groupBy && presetGroup !== undefined) empty[groupBy] = presetGroup
     onChange([...arr, empty])
-    setExpanded(e => ({ ...e, [arr.length]: true }))
+    setExpanded(e => ({ ...e, [keyFor(empty, arr.length)]: true }))
   }
   const addTemplate = template => {
     onTemplateApply?.(template.label)
@@ -68,7 +86,7 @@ export function ObjectArrayField({
     assignGeneratedId(item)
     if (groupBy && !item[groupBy]) item[groupBy] = Object.keys(groupLabels || {})[0] || ''
     onChange([...arr, item])
-    setExpanded(e => ({ ...e, [arr.length]: true }))
+    setExpanded(e => ({ ...e, [keyFor(item, arr.length)]: true }))
   }
   const assignGeneratedId = item => {
     const idField = Array.isArray(itemSchema) && itemSchema.find(field => field.generateId)
@@ -81,18 +99,54 @@ export function ObjectArrayField({
     ;[next[i], next[j]] = [next[j], next[i]]
     onChange(next)
   }
+  const moveWork = (from, to) => {
+    if (from === to || from < 0 || to < 0) return
+    onChange(items => {
+      if (!Array.isArray(items) || from >= items.length || to >= items.length) return items
+      const next = items.slice()
+      const [item] = next.splice(from, 1)
+      next.splice(to, 0, item)
+      return next
+    })
+  }
+  const { listRef, drag, handle } = useWorkReorder(moveWork)
+  const dropSlot = drag && drag.slot !== drag.from && drag.slot !== drag.from + 1 ? drag.slot : null
 
   // Render a single card (extracted so it works for both flat and grouped layouts).
   const renderCard = (item, i) => {
     const title = titleFor ? titleFor(item, i, lang) : `Item ${i + 1}`
-    const isOpen = expanded[i]
+    const key = keyFor(item, i)
+    const isOpen = Boolean(expanded[key])
+    const classes = [
+      'ce-arr-card',
+      isOpen && 'open',
+      drag?.from === i && 'is-work-dragging',
+      dropSlot === i && 'is-work-drop-before',
+      dropSlot === arr.length && i === arr.length - 1 && 'is-work-drop-after',
+    ]
+      .filter(Boolean)
+      .join(' ')
+    const reorderLabel = lang === 'zh' ? '拖动排序' : 'Drag to reorder'
     return (
-      <div key={i} className={`ce-arr-card ${isOpen ? 'open' : ''}`}>
+      <div key={key} className={classes}>
         <div className="ce-arr-card-head">
+          {sortable && (
+            <button
+              type="button"
+              className="ce-icon-btn ce-work-order-handle"
+              aria-label={`${reorderLabel}: ${title}`}
+              title={reorderLabel}
+              disabled={arr.length < 2}
+              {...handle(i)}
+            >
+              <span aria-hidden="true">⠿</span>
+            </button>
+          )}
           <button
             type="button"
             className="ce-arr-card-toggle"
-            onClick={() => setExpanded(e => ({ ...e, [i]: !e[i] }))}
+            aria-expanded={isOpen}
+            onClick={() => setExpanded(e => ({ ...e, [key]: !e[key] }))}
           >
             <span className="ce-arr-card-chevron">{isOpen ? '▼' : '▶'}</span>
             <span className="ce-arr-card-title">{title || '(empty)'}</span>
@@ -103,18 +157,18 @@ export function ObjectArrayField({
                 <button
                   type="button"
                   className="ce-icon-btn"
-                  onClick={() => move(i, -1)}
+                  onClick={() => (sortable ? moveWork(i, i - 1) : move(i, -1))}
                   disabled={i === 0}
-                  title="上移"
+                  title={lang === 'zh' ? '上移' : 'Move up'}
                 >
                   ↑
                 </button>
                 <button
                   type="button"
                   className="ce-icon-btn"
-                  onClick={() => move(i, +1)}
+                  onClick={() => (sortable ? moveWork(i, i + 1) : move(i, +1))}
                   disabled={i === arr.length - 1}
-                  title="下移"
+                  title={lang === 'zh' ? '下移' : 'Move down'}
                 >
                   ↓
                 </button>
@@ -138,7 +192,7 @@ export function ObjectArrayField({
                   key={f.key}
                   field={f}
                   value={item?.[f.key]}
-                  onChange={kv => update(i, { ...item, [f.key]: kv })}
+                  onChange={kv => updateField(i, key, f.key, kv)}
                   onTemplateApply={onTemplateApply}
                 />
               ))
@@ -201,7 +255,7 @@ export function ObjectArrayField({
 
   // ── Flat layout (default) ──
   return (
-    <div className="ce-arr">
+    <div className="ce-arr" ref={sortable ? listRef : null}>
       <TemplateButtons templates={itemTemplates} onApply={addTemplate} />
       {arr.map((item, i) => renderCard(item, i))}
       <button type="button" className="ce-add-btn ce-add-arr" onClick={() => add()}>

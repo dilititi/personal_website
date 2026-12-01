@@ -1273,6 +1273,70 @@ async function run() {
       await click('.work-modal-close')
     }
 
+    await click('[title="Content editor"], [title="内容编辑器"]')
+    await waitForExpression(
+      `!!document.querySelector('.ce-tab')`,
+      'open content editor for works sorting',
+    )
+    await click('.ce-tab', 'Works')
+    const workRows = '.ce-section-body > .ce-arr > .ce-arr-card'
+    const workTitles = `[...document.querySelectorAll(${JSON.stringify(workRows)})].slice(0, 2).map(row => row.querySelector('.ce-arr-card-title').textContent)`
+    await waitForExpression(`${workTitles}.length === 2`, 'works editor rows')
+    const originalOrder = await evaluate(workTitles)
+    await evaluate(
+      `document.querySelectorAll(${JSON.stringify(workRows)})[1].scrollIntoView({ block: 'center', behavior: 'instant' })`,
+    )
+    const dragPoints = await evaluate(`(() => {
+      const [first, second] = document.querySelectorAll(${JSON.stringify(workRows)})
+      const grip = first?.querySelector('.ce-work-order-handle')?.getBoundingClientRect()
+      const next = second?.getBoundingClientRect()
+      return grip && next && { x: grip.left + grip.width / 2, from: grip.top + grip.height / 2, to: next.bottom - 3 }
+    })()`)
+    assert(dragPoints, 'Works cards must have a drag handle')
+    const { x, from, to } = dragPoints
+    assert(
+      await evaluate(
+        `document.elementFromPoint(${x}, ${from})?.closest('.ce-work-order-handle') === document.querySelector('.ce-work-order-handle')`,
+      ),
+      `First work grip must be under the pointer at ${x}, ${from}`,
+    )
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y: from })
+    await cdp.send('Input.dispatchMouseEvent', {
+      type: 'mousePressed',
+      x,
+      y: from,
+      button: 'left',
+      buttons: 1,
+      clickCount: 1,
+    })
+    await cdp.send('Input.dispatchMouseEvent', {
+      type: 'mouseMoved',
+      x,
+      y: to,
+      button: 'left',
+      buttons: 1,
+    })
+    await waitForExpression(
+      `!!document.querySelector('.ce-arr-card.is-work-drop-before, .ce-arr-card.is-work-drop-after')`,
+      'visible works drop indicator',
+    )
+    await cdp.send('Input.dispatchMouseEvent', {
+      type: 'mouseReleased',
+      x,
+      y: to,
+      button: 'left',
+      clickCount: 1,
+    })
+    await waitForExpression(
+      `JSON.stringify(${workTitles}) === ${JSON.stringify(JSON.stringify(originalOrder.slice().reverse()))}`,
+      'works drag reorders the cards',
+    )
+    await waitForExpression(
+      `document.querySelector('#works .work-summary')?.textContent === 'Original map description'`,
+      'works drag saves to the preview through the editor draft',
+      5000,
+    )
+
     if (PREVIEW_MODE) {
       assert.deepEqual(
         await evaluate(`window.__CHEN_HYDRATION_ERRORS__ || []`),

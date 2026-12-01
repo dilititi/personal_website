@@ -105,10 +105,12 @@ export default function SectionEditor({ section, value, onChange, onTemplateAppl
   if (section.type === 'array') {
     return (
       <ObjectArrayField
+        key={section.key}
         value={value}
         onChange={onChange}
         itemSchema={section.itemSchema}
         titleFor={section.titleFor}
+        sortable={section.key === 'WORKS'}
         itemTemplates={FIELD_TEMPLATES[section.key] || []}
         onTemplateApply={onTemplateApply}
       />
